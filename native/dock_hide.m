@@ -15,6 +15,7 @@
 #import <fcntl.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import <stdlib.h>
 #import <sys/stat.h>
 
 static NSString *bundleId;
@@ -506,6 +507,10 @@ static BOOL installStorageWatcher(void) {
 // MARK: Install
 
 __attribute__((constructor)) static void install(void) {
+  // Already loaded by Launch Services. Child tools such as codesign would
+  // resolve @executable_path relative to themselves and abort before main.
+  unsetenv("DYLD_INSERT_LIBRARIES");
+
   Method method = class_getInstanceMethod([NSApplication class], @selector(setActivationPolicy:));
   if (method) {
     origSetPolicy = (void *)method_setImplementation(method, (IMP)swizzledSetPolicy);

@@ -60,6 +60,7 @@ nsh run App.tsx
 ```sh
 nsh package App.tsx --target macos
 sh scripts/install-dock-hide.sh .nsh/out/香篆.app
+sh scripts/test-dock-hide.sh .nsh/out/香篆.app
 ```
 
 在 Windows x64 上，使用 nsh v0.6.1、Rust（MSVC 工具链，含 C++ Build Tools 和 Windows SDK）、LLVM 和 Inno Setup 6 打包。确保 `nsh` 和 Inno Setup 的 `ISCC.exe` 在 `PATH` 上，并将 `LIBCLANG_PATH` 指到 LLVM 的 `bin`。用 PowerShell 7 执行打包命令。
@@ -95,6 +96,8 @@ hdiutil create -volname "香篆" -srcfolder /tmp/xiangzhuan-dmg -ov -format UDZO
 未签名应用首次打开如被 Gatekeeper 拦下：右键「打开」，或 `xattr -d com.apple.quarantine /Applications/香篆.app`。
 
 ## 发布与更新
+
+macOS 上如果旧版自动更新提示 `update install: its code signature is not valid`，请从 [正式发布页](https://github.com/iwangjie/xiangzhuan/releases/latest) 下载匹配芯片的 DMG，退出香篆后将应用替换为 1.6.2 或更高版本。此操作保留设置和统计。
 
 推送 `v*` tag 会触发 `.github/workflows/release.yml`。
 
