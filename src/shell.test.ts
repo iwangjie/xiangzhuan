@@ -48,6 +48,7 @@ test("rest windows stay hidden through focus and only show at the rest", async (
 
   await app.clock!.runFor(61_000);
   expect(app.window(restId).state()?.visible).toBe(true);
+  expect(app.storage().restRevealOnMove).toBe("0");
 });
 
 test("pausing focus freezes the countdown across long idle periods", async () => {
@@ -101,6 +102,28 @@ test("choosing the light rest screen persists for the next launch", async () => 
   await app.press("label:休息画面 光影");
   await app.waitUntil(() => JSON.parse(app.storage()[SETTINGS]).restScene === "caustic");
   expect(JSON.parse(app.storage()[SETTINGS]).restScene).toBe("caustic");
+});
+
+test("the blank scene persists and only requests mouse movement during rest", async () => {
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    clock: { time: CLOCK_EPOCH },
+    width: 360,
+    height: 900,
+    storage: { [SETTINGS]: JSON.stringify({ workMinutes: 1, restSeconds: 10, lockRest: true }) },
+  });
+  await app.press("tab-settings");
+  // Switch after the graphics scene has begun prewarming.
+  await app.clock!.fastForward(56_000);
+  await app.press("label:休息画面 息屏");
+  await app.waitUntil(() => JSON.parse(app.storage()[SETTINGS]).restScene === "blank");
+  expect(app.storage().restRevealOnMove).toBe("0");
+  await app.clock!.runFor(5_000);
+  await app.waitUntil(() => app.storage().restRevealOnMove === "1");
+  expect(app.storage().restLock).toBe("1");
+  await app.clock!.runFor(24_000);
+  await app.waitUntil(() => app.storage().restRevealOnMove === "0");
+  expect(app.storage().restLock).toBe("0");
 });
 
 test("an unknown rest scene falls back to the default", async () => {

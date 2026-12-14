@@ -23,8 +23,15 @@ import {
   settings,
   skipRest,
 } from "./state";
+import { BLANK_HTML } from "./blank-html";
 import { CAUSTIC_HTML } from "./caustic-html";
 import { SHRINE_HTML } from "./shrine-html";
+
+const scenes = {
+  blank: { background: "#0c0c0c", html: BLANK_HTML },
+  caustic: { background: "#d8d2c8", html: CAUSTIC_HTML },
+  shrine: { background: "#070504", html: SHRINE_HTML },
+};
 
 const windows = platform.os === "windows";
 // With a base URL, nsh's WebView2 backend serves the HTML from memory.
@@ -37,6 +44,9 @@ const WINDOWS_SHRINE_URL = "https://shrine.xiangzhuan.invalid/";
 const PREWARM_MS = 5000;
 const needsRestPage = computed(() => {
   if (restOpen()) return true;
+  // The blank page has no graphics to warm up. Unmount any graphics page
+  // already warming up if the user switches to blank in the last 5 seconds.
+  if (activeRestScene() === "blank") return false;
   const current = phase();
   return (current === "focus" || current === "postpone") && !paused() && !idlePaused() && remainingMs() <= PREWARM_MS;
 });
@@ -101,7 +111,7 @@ function RestWindow(props: { display: Display }) {
       taskbar={false}
       backdrop="none"
     >
-      <View style={{ flex: 1, backgroundColor: activeRestScene() === "caustic" ? "#d8d2c8" : "#070504" }}>
+      <View style={{ flex: 1, backgroundColor: scenes[activeRestScene()].background }}>
         <If when={needsRestPage()}>
           <RestScreen display={props.display} />
         </If>
@@ -159,7 +169,7 @@ function RestScreen(props: { display: Display }) {
       ref={(node) => {
         view = node;
       }}
-      html={scene === "caustic" ? CAUSTIC_HTML : SHRINE_HTML}
+      html={scenes[scene].html}
       baseUrl={windows ? WINDOWS_SHRINE_URL : undefined}
       style={{ flex: 1, opacity: loaded() ? 1 : 0 }}
       scrollable={false}

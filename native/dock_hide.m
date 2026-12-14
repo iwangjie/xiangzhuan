@@ -128,10 +128,12 @@ static BOOL lockApplied = NO;
 static BOOL lockSuppressed = NO;
 static BOOL restActive = NO;
 static BOOL restWantsLock = NO;
+static BOOL restRevealOnMove = NO;
 static NSUInteger savedPresentationOptions = 0;
 static NSTimeInterval lockStartedAt = 0;
 static NSTimeInterval lastRaiseAt = 0;
 static NSMapTable<NSWindow *, NSNumber *> *savedLevels;
+static NSHashTable<NSWindow *> *enabledMouseMoves;
 static NSMapTable<NSWindow *, NSNumber *> *savedBehaviors;
 static id keyMonitor;
 static id mouseMonitor;
@@ -183,6 +185,10 @@ static void raiseRestWindows(void) {
       [savedBehaviors setObject:@(win.collectionBehavior) forKey:win];
       force = YES;
     }
+    if (restRevealOnMove && !win.acceptsMouseMovedEvents) {
+      [enabledMouseMoves addObject:win];
+      win.acceptsMouseMovedEvents = YES;
+    }
     win.level = NSScreenSaverWindowLevel;
     win.collectionBehavior |= NSWindowCollectionBehaviorCanJoinAllSpaces |
                               NSWindowCollectionBehaviorStationary |
@@ -232,6 +238,8 @@ static void applyRestLock(BOOL on) {
     if (level) win.level = level.integerValue;
     if (behavior) win.collectionBehavior = behavior.unsignedIntegerValue;
   }
+  for (NSWindow *win in enabledMouseMoves) win.acceptsMouseMovedEvents = NO;
+  [enabledMouseMoves removeAllObjects];
   [savedLevels removeAllObjects];
   [savedBehaviors removeAllObjects];
 }
@@ -307,7 +315,11 @@ static void installInputMonitors(void) {
                             NSEventMaskMouseExited;
     mouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:mouseMask
                                                          handler:^NSEvent *(NSEvent *event) {
-                                                           return lockApplied ? nil : event;
+                                                           if (!lockApplied) return event;
+                                                           // Only the blank rest page may reveal its clock.
+                                                           if (restRevealOnMove && event.type == NSEventTypeMouseMoved &&
+                                                               isRestWindow(event.window)) return event;
+                                                           return nil;
                                                          }];
   }
 }
@@ -370,6 +382,8 @@ static void refreshRest(NSDictionary *storage) {
   id lockValue = storage[@"restLock"];
   BOOL active = [activeValue isKindOfClass:NSString.class] && [activeValue isEqualToString:@"1"];
   BOOL wantsLock = [lockValue isKindOfClass:NSString.class] && [lockValue isEqualToString:@"1"];
+
+  restRevealOnMove = active && [@"1" isEqual:storage[@"restRevealOnMove"]];
 
   if (active && !restActive) {
     restActive = YES;
@@ -490,6 +504,7 @@ __attribute__((constructor)) static void install(void) {
       stringByAppendingPathComponent:[NSString stringWithFormat:@"Library/Application Support/%@", bundleId]];
   prefPath = [prefDir stringByAppendingPathComponent:@"storage.json"];
 
+  enabledMouseMoves = [NSHashTable weakObjectsHashTable];
   savedLevels = [NSMapTable weakToStrongObjectsMapTable];
   savedBehaviors = [NSMapTable weakToStrongObjectsMapTable];
 

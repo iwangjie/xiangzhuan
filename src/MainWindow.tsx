@@ -72,8 +72,16 @@ const windows = platform.os === "windows";
 const SCENE_OPTIONS: readonly { value: RestScene; label: string }[] = [
   { value: "shrine", label: "香篆" },
   { value: "caustic", label: "光影" },
+  { value: "blank", label: "息屏" },
   { value: "random", label: "随机" },
 ];
+
+const SCENE_COPY: Record<RestScene, { summary: string; detail: string }> = {
+  shrine: { summary: "一炷香与茶席", detail: "香燃尽后斟一杯茶。" },
+  caustic: { summary: "日光穿过水晶体", detail: "水晶体把日光漾在白墙上，可以拖动。" },
+  blank: { summary: "墨黑背景，倒计时居中", detail: "倒计时 3 秒后淡出，移动鼠标可再次查看。" },
+  random: { summary: "香席或光影，随兴而定", detail: "每一轮休息前抛一枚铜钱：香燃尽，或日光穿墙。" },
+};
 
 const TABS = [
   { id: "timer", label: "计时" },
@@ -461,11 +469,7 @@ export function MainWindow() {
                   <View class="flex-row items-center justify-between">
                     <Text class="text-[12px] font-medium text-foreground">休息画面</Text>
                     <Text class="text-[10px] text-muted-foreground">
-                      {settings().restScene === "caustic"
-                        ? "日光穿过水晶体"
-                        : settings().restScene === "random"
-                          ? "香席或光影，随兴而定"
-                          : "一炷香与茶席"}
+                      {SCENE_COPY[settings().restScene].summary}
                     </Text>
                   </View>
                   <View class="mt-2">
@@ -477,11 +481,7 @@ export function MainWindow() {
                     />
                   </View>
                   <Text class="mt-2 text-[10px] leading-4 text-muted-foreground">
-                    {settings().restScene === "caustic"
-                      ? "水晶体把日光漾在白墙上，可以拖动。"
-                      : settings().restScene === "random"
-                        ? "每一轮休息前抛一枚铜钱：香燃尽，或日光穿墙。"
-                        : "香燃尽后斟一杯茶。"}
+                    {SCENE_COPY[settings().restScene].detail}
                   </Text>
                 </View>
               </Card>
@@ -491,7 +491,7 @@ export function MainWindow() {
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text class="text-[12px] font-medium text-foreground">{windows ? "锁定休息" : "休息时锁定输入"}</Text>
                     <Text class="text-[10px] leading-4 text-muted-foreground">
-                      {windows ? "休息屏置顶，禁用跳过和延后" : "拦截键盘鼠标与切屏，只能等香燃尽"}
+                      {windows ? "休息屏置顶，禁用跳过和延后" : "锁定操作和切屏，直至休息结束"}
                     </Text>
                   </View>
                   <Switch

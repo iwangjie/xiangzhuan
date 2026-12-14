@@ -4,10 +4,10 @@ import { placeMainWindow } from "./popover";
 
 export type Phase = "idle" | "focus" | "rest" | "postpone";
 
-export type RestScene = "shrine" | "caustic" | "random";
+export type RestScene = "shrine" | "caustic" | "blank" | "random";
 
 function isRestScene(value: unknown): value is RestScene {
-  return value === "shrine" || value === "caustic" || value === "random";
+  return value === "shrine" || value === "caustic" || value === "blank" || value === "random";
 }
 
 export interface Settings {
@@ -57,12 +57,13 @@ const SETTINGS_KEY = "xiangzhuan.settings.v1";
 const STATS_KEY = "xiangzhuan.stats.v1";
 const REST_ACTIVE_KEY = "restActive";
 const REST_LOCK_KEY = "restLock";
+const REST_REVEAL_KEY = "restRevealOnMove";
 
-/** The native dylib polls these two keys. `restActive` marks a rest screen;
- * when `restLock` is "1" it keeps that screen frontmost and swallows input.
+/** The native rest lock only forwards mouse movement for the blank screen.
  * Cleared on launch so a crash cannot leave the desktop locked. */
 function publishRestBridge(active: boolean): void {
   void Storage.setItem(REST_ACTIVE_KEY, active ? "1" : "0").catch(() => {});
+  void Storage.setItem(REST_REVEAL_KEY, active && settings().restScene === "blank" ? "1" : "0").catch(() => {});
   void Storage.setItem(REST_LOCK_KEY, active && settings().lockRest ? "1" : "0").catch(() => {});
 }
 
@@ -92,9 +93,10 @@ export const loginError = signal<string | null>(null);
  * and the one the rest shows are the same draw; a rest never swaps it. */
 export const restSceneDrawn = signal<"caustic" | null>(null);
 
-export const activeRestScene = computed(
-  () => (settings().restScene === "random" ? restSceneDrawn() ?? "shrine" : settings().restScene),
-);
+export const activeRestScene = computed(() => {
+  const scene = settings().restScene;
+  return scene === "random" ? restSceneDrawn() ?? "shrine" : scene;
+});
 
 function rollRandomScene(): void {
   if (settings().restScene === "random") restSceneDrawn.set(Math.random() < 0.5 ? "caustic" : null);

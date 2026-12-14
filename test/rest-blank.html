@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>息屏</title>
+<style>
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; display: grid; place-items: center;
+    background: #0c0c0c; color: #bbb; font: 14px system-ui, sans-serif;
+    cursor: none; user-select: none; -webkit-user-select: none;
+  }
+  body.interactive { cursor: default; }
+  #clock {
+    font-size: clamp(32px, 6vw, 12vh); font-weight: 500; font-variant-numeric: tabular-nums;
+    color: #606060; opacity: 0; transition: opacity 600ms ease-out;
+  }
+  #clock.visible { opacity: 1; transition-duration: 150ms; }
+  #actions { position: fixed; bottom: 7vh; }
+  button {
+    font: inherit; padding: 9px 16px; background: #222; color: #bbb;
+    border: 1px solid #363636; border-radius: 8px; cursor: pointer;
+  }
+  button:hover, button:focus-visible { background: #333; color: #eee; }
+  #veil { position: fixed; inset: 0; display: grid; place-items: center; background: #090909ee; }
+  #confirm { text-align: center; padding: 24px; }
+  h2 { font-size: 18px; font-weight: 500; margin: 0; }
+  p { color: #999; margin: 12px 0 24px; }
+  @media (prefers-reduced-motion: reduce) { #clock, #clock.visible { transition: none; } }
+</style>
+<body>
+  <div id="clock" role="timer"></div>
+  <div id="actions" hidden>
+    <button id="postpone"></button>
+    <button id="skip">跳过休息</button>
+  </div>
+  <div id="veil" hidden>
+    <section id="confirm" role="dialog" aria-modal="true" aria-labelledby="title" aria-describedby="note">
+      <h2 id="title"></h2>
+      <p id="note"></p>
+      <button id="cancel">继续休息</button>
+      <button id="accept"></button>
+    </section>
+  </div>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const clock = byId('clock');
+  const actions = byId('actions');
+  const veil = byId('veil');
+  const skip = byId('skip');
+  const postpone = byId('postpone');
+  const send = message => window.nsh?.postMessage(message);
+  let state = { active: false, remainingMs: 0 };
+  let hideTimer;
+  let moved = false;
+
+  function hide() {
+    clearTimeout(hideTimer);
+    moved = false;
+    clock.classList.remove('visible');
+    actions.hidden = true;
+    document.body.classList.remove('interactive');
+  }
+
+  function renderActions() {
+    skip.hidden = !state.canSkip;
+    postpone.hidden = !state.canPostpone;
+    postpone.textContent = '延后 ' + state.postponeMinutes + ' 分钟';
+    actions.hidden = !moved || state.locked || state.forced || (skip.hidden && postpone.hidden);
+    document.body.classList.toggle('interactive', !actions.hidden);
+  }
+
+  function reveal() {
+    clearTimeout(hideTimer);
+    clock.classList.add('visible');
+    hideTimer = setTimeout(hide, 3000);
+  }
+
+  function applyState(next) {
+    const previous = state;
+    state = { ...state, ...next };
+    if (!state.active || state.outro) {
+      hide();
+      veil.hidden = true;
+      if (state.active && state.outro && !previous.outro) send('done');
+      return;
+    }
+
+    const seconds = Math.max(0, Math.ceil(state.remainingMs / 1000));
+    const pad = n => String(n).padStart(2, '0');
+    clock.textContent = pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+    const request = state.actionConfirmation;
+    if (request && !state.locked && !state.forced) {
+      hide();
+      const skipping = request.action === 'skip';
+      byId('title').textContent = skipping ? '提前结束这次休息？' : '延后这次休息？';
+      byId('note').textContent = skipping ? '下次为强制休息，届时不能跳过或延后。'
+        : '休息会推迟 ' + state.postponeMinutes + ' 分钟。';
+      byId('accept').textContent = skipping ? '确认跳过' : '确认延后';
+      document.body.classList.add('interactive');
+      if (veil.hidden) {
+        veil.hidden = false;
+        byId('cancel').focus();
+      }
+      return;
+    }
+
+    if (!previous.active || !veil.hidden) reveal();
+    veil.hidden = true;
+    renderActions();
+  }
+
+  document.addEventListener('mousemove', () => {
+    if (!state.active || state.outro || !veil.hidden) return;
+    if (!moved) {
+      moved = true;
+      renderActions();
+    }
+    reveal();
+  });
+  function reply(confirmed) {
+    if (!veil.hidden) send((confirmed ? 'confirm:' : 'cancel:') + state.actionConfirmation.id);
+  }
+  skip.onclick = () => send('skip');
+  postpone.onclick = () => send('postpone');
+  byId('cancel').onclick = () => reply(false);
+  byId('accept').onclick = () => reply(true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !veil.hidden) {
+      event.preventDefault();
+      reply(false);
+    }
+  });
+  window.shrineState = applyState;
+  window.addEventListener('message', event => {
+    let data = event.data;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    if (data?.type === 'state') applyState(data.state || data);
+  });
+  send('ready');
+})();
+</script>
+</body>
+</html>

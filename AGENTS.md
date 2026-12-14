@@ -12,10 +12,10 @@ macOS 菜单栏的专注 / 休息提醒。用 nsh（AppKit 原生视图 + TSX）
 
 ## 四条硬规则
 
-1. **`src/shrine-html.ts` 与 `src/caustic-html.ts` 是生成物，永远不手改。** 改 `test/rest-shrine.html` 或 `test/rest-caustic.html`，然后跑对应的 embed 脚本。shrine 脚本会把 Three.js 和离线 3D 数据内联进页面并转义 `</script`；caustic 页没有外部素材。
+1. **`src/shrine-html.ts`、`src/caustic-html.ts` 与 `src/blank-html.ts` 是生成物，永远不手改。** 改 `test/rest-shrine.html`、`test/rest-caustic.html` 或 `test/rest-blank.html`，然后跑对应的 embed 脚本。shrine 脚本会把 Three.js 和离线 3D 数据内联进页面并转义 `</script`；caustic 页没有外部素材。
 2. **`storage.json` 的两个 key 是冻结的**（`src/state.ts` 顶部的 `SETTINGS_KEY` / `STATS_KEY`，故意是不可读字符串）。改 key = 老用户的设置和当日统计清零。
 3. **`hideDockIcon` 有一条跨语言契约**：`saveSettings()` 往 storage 里另写一个裸 key `hideDockIcon`（`"1"` 隐藏 / `"0"` 显示），`native/dock_hide.m` 通过 kqueue vnode 监听 `storage.json` 变化来切 `NSApplication` 的 activation policy（仅在休息期间启用 0.15s 窗口锁定轮询）。缺省视为隐藏。改任一侧都要同时改另一侧。
-4. **休息锁也有一条跨语言契约**：`startRest / closeRestWindows` 通过 `publishRestBridge()` 写裸 key `restActive` / `restLock`（`"1"` / `"0"`）。`restLock` 为 1 时，`native/dock_hide.m` 把休息窗抬到 `NSScreenSaverWindowLevel`、禁用切屏、用本地事件监视器吞掉键盘和鼠标；`restActive` 归 0 时恢复原窗口层级与 activation 选项，并激活休息前最前面的那个 App。`settings.lockRest` 默认 true，存在设置 blob 里，不要和这两个瞬态 key 混用。
+4. **休息锁也有一条跨语言契约**：`startRest / closeRestWindows` 通过 `publishRestBridge()` 写裸 key `restActive` / `restLock` / `restRevealOnMove`（`"1"` / `"0"`）。`restLock` 为 1 时，`native/dock_hide.m` 把休息窗抬到 `NSScreenSaverWindowLevel`、禁用切屏、用本地事件监视器吞掉键盘和鼠标。仅息屏场景的 `restRevealOnMove` 为 1，允许休息窗接收普通鼠标移动来显示倒计时。`restActive` 归 0 时恢复原窗口层级与 activation 选项，并激活休息前最前面的那个 App。`settings.lockRest` 默认 true，存在设置 blob 里，不要和这三个瞬态 key 混用。
 
 ## 常用命令
 
@@ -26,6 +26,7 @@ nsh package App.tsx --target macos         # 打包到 .nsh/out/香篆.app
 sh scripts/install-dock-hide.sh .nsh/out/香篆.app   # 注入 Dock 隐藏 + 休息锁 dylib（每次打包后都要跑）
 python3 scripts/embed-shrine.py            # 香篆场景改动后重新生成 shrine-html.ts
 python3 scripts/embed-caustic.py           # 光影场景改动后重新生成 caustic-html.ts
+python3 scripts/embed-blank.py             # 息屏场景改动后重新生成 blank-html.ts
 ```
 
 `nsh run` 会挂在 pty 里，别用它验证；验收用「打包 → 装到 `/Applications` → `open -g`」。
@@ -54,7 +55,7 @@ open -g /Applications/香篆.app
 
 ## 休息页契约（宿主 ↔ 场景）
 
-`RestScreen` 按 `activeRestScene()` 在挂载时选一页，挂上后不再换；两页共用同一套消息。`view:<name>` 只有香篆页用。`settings.restScene` 缺省为 `"random"`：每轮 `startRest` 时抛一枚铜钱（50% 光影），画进 `restSceneDrawn`；显式选了「香篆」或「光影」则永远用选中的那页。背景色与锁定态文案按画出的页切换。
+`RestScreen` 按 `activeRestScene()` 在挂载时选一页，挂上后不再换；三页共用同一套消息。`view:<name>` 只有香篆页用。`settings.restScene` 缺省为 `"random"`：每轮 `startRest` 时抛一枚铜钱（50% 光影），画进 `restSceneDrawn`；「息屏」仅手动选择，不参与随机，也不需要预热。背景色与锁定态文案按画出的页切换。
 
 `src/RestWindows.tsx` 在状态变化及休息倒计时每秒推进时向页面 `postMessage` 一条 JSON：
 

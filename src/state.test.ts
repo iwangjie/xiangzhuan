@@ -73,6 +73,8 @@ test("an explicit scene ignores the random draw", () => {
   settings.update((s) => ({ ...s, restScene: "shrine" }));
   restSceneDrawn.set("caustic");
   expect(activeRestScene()).toBe("shrine");
+  settings.update((s) => ({ ...s, restScene: "blank" }));
+  expect(activeRestScene()).toBe("blank");
 });
 
 function restFromFocus(): void {
