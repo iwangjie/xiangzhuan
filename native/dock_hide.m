@@ -129,6 +129,7 @@ static BOOL lockSuppressed = NO;
 static BOOL restActive = NO;
 static BOOL restWantsLock = NO;
 static BOOL restRevealOnMove = NO;
+static BOOL blankCursorActive = NO;
 static NSUInteger savedPresentationOptions = 0;
 static NSTimeInterval lockStartedAt = 0;
 static NSTimeInterval lastRaiseAt = 0;
@@ -172,6 +173,16 @@ static BOOL hasVisibleRestWindow(void) {
     if (isRestWindow(win)) return YES;
   }
   return NO;
+}
+
+// WebKit may not apply cursor:none until the first mouse move. Hide once
+// when the blank window takes focus, then let the page manage interactions.
+static void syncBlankCursor(void) {
+  NSApplication *app = NSApplication.sharedApplication;
+  BOOL active = restRevealOnMove && !lockSuppressed && app.isActive && isRestWindow(app.keyWindow);
+  if (blankCursorActive == active) return;
+  blankCursorActive = active;
+  [NSCursor setHiddenUntilMouseMoves:active];
 }
 
 static void raiseRestWindows(void) {
@@ -355,6 +366,7 @@ static void maintainRestState(void) {
   }
 
   if (lockApplied) raiseRestWindows();
+  syncBlankCursor();
 }
 
 static void updateRestTimer(void) {
@@ -392,6 +404,7 @@ static void refreshRest(NSDictionary *storage) {
   }
 
   if (!active) {
+    syncBlankCursor();
     if (restActive) {
       restActive = NO;
       if (lockApplied) applyRestLock(NO);

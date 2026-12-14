@@ -5,18 +5,30 @@
 <title>息屏</title>
 <style>
   [hidden] { display: none !important; }
+  html { cursor: none; }
   body {
     margin: 0; height: 100vh; overflow: hidden; display: grid; place-items: center;
     background: #0c0c0c; color: #bbb; font: 14px system-ui, sans-serif;
-    cursor: none; user-select: none; -webkit-user-select: none;
+    user-select: none; -webkit-user-select: none;
   }
   body.interactive { cursor: default; }
+  #readout { position: relative; }
   #clock {
     font-size: clamp(32px, 6vw, 12vh); font-weight: 500; font-variant-numeric: tabular-nums;
-    color: #606060; opacity: 0; transition: opacity 600ms ease-out;
+    line-height: 1; color: #606060;
   }
-  #clock.visible { opacity: 1; transition-duration: 150ms; }
-  #actions { position: fixed; bottom: 7vh; }
+  #clock, #actions { opacity: 0; transition: opacity 600ms ease-out; }
+  #clock.visible, #actions:not([inert]) { opacity: 1; transition-duration: 150ms; }
+  #actions {
+    position: absolute; top: calc(100% + min(40px, 8vh)); left: 50%; transform: translateX(-50%);
+    width: max-content; display: flex; align-items: center; gap: 0.75em;
+    font-size: clamp(14px, 1vw, 18px);
+  }
+  #actions button {
+    padding: 0.75em 1em; background: transparent; border: 0; color: #737373;
+    transition: color 150ms;
+  }
+  #actions button:hover, #actions button:focus-visible { color: #ccc; }
   button {
     font: inherit; padding: 9px 16px; background: #222; color: #bbb;
     border: 1px solid #363636; border-radius: 8px; cursor: pointer;
@@ -26,13 +38,17 @@
   #confirm { text-align: center; padding: 24px; }
   h2 { font-size: 18px; font-weight: 500; margin: 0; }
   p { color: #999; margin: 12px 0 24px; }
-  @media (prefers-reduced-motion: reduce) { #clock, #clock.visible { transition: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #clock, #actions, #actions button { transition: none; }
+  }
 </style>
 <body>
-  <div id="clock" role="timer"></div>
-  <div id="actions" hidden>
-    <button id="postpone"></button>
-    <button id="skip">跳过休息</button>
+  <div id="readout">
+    <div id="clock" role="timer"></div>
+    <div id="actions" inert>
+      <button id="postpone"></button>
+      <button id="skip">跳过休息</button>
+    </div>
   </div>
   <div id="veil" hidden>
     <section id="confirm" role="dialog" aria-modal="true" aria-labelledby="title" aria-describedby="note">
@@ -59,7 +75,7 @@
     clearTimeout(hideTimer);
     moved = false;
     clock.classList.remove('visible');
-    actions.hidden = true;
+    actions.inert = true;
     document.body.classList.remove('interactive');
   }
 
@@ -67,8 +83,8 @@
     skip.hidden = !state.canSkip;
     postpone.hidden = !state.canPostpone;
     postpone.textContent = '延后 ' + state.postponeMinutes + ' 分钟';
-    actions.hidden = !moved || state.locked || state.forced || (skip.hidden && postpone.hidden);
-    document.body.classList.toggle('interactive', !actions.hidden);
+    actions.inert = !moved || state.locked || state.forced || (skip.hidden && postpone.hidden);
+    document.body.classList.toggle('interactive', !actions.inert);
   }
 
   function reveal() {
