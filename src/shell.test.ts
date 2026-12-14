@@ -112,3 +112,40 @@ test("an unknown rest scene falls back to the default", async () => {
 
   await app.waitUntil(() => JSON.parse(app.storage()[SETTINGS]).restScene === "random");
 });
+
+test("the idle thresholds persist and off-list values fall back", async () => {
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    clock: { time: CLOCK_EPOCH },
+    width: 440,
+    height: 900,
+    storage: { [SETTINGS]: JSON.stringify({ workMinutes: 25, restSeconds: 90 }) },
+  });
+
+  await app.press("tab-rhythm");
+  await app.press("label:空闲暂停 2 分");
+  await app.press("label:空闲重置 5 分");
+  await app.waitUntil(() => {
+    const saved = JSON.parse(app.storage()[SETTINGS]);
+    return saved.idlePauseMinutes === 2 && saved.idleResetMinutes === 5;
+  });
+  const saved = JSON.parse(app.storage()[SETTINGS]);
+  expect(saved.idlePauseMinutes).toBe(2);
+  expect(saved.idleResetMinutes).toBe(5);
+});
+
+test("a threshold below the option list is replaced by the default on load", async () => {
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    clock: { time: CLOCK_EPOCH },
+    storage: { [SETTINGS]: JSON.stringify({ idlePauseMinutes: 7, idleResetMinutes: 2 }) },
+  });
+
+  await app.waitUntil(() => {
+    const saved = JSON.parse(app.storage()[SETTINGS]);
+    return saved.idlePauseMinutes === 1 && saved.idleResetMinutes === 3;
+  });
+  const saved = JSON.parse(app.storage()[SETTINGS]);
+  expect(saved.idlePauseMinutes).toBe(1);
+  expect(saved.idleResetMinutes).toBe(3);
+});

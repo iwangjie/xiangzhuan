@@ -11,7 +11,9 @@ import {
   canSkipNow,
   focusEnd,
   formatClock,
+  idleAwayResets,
   idlePaused,
+  idleSinceAt,
   loadSettings,
   paused,
   phase,
@@ -38,6 +40,11 @@ import {
   togglePause,
 } from "./state";
 
+/** How often the idle snapshot is re-read during focus. The freeze point and the
+ * resumed remainder both come from the reported idle start, so the interval only
+ * bounds how late the "空闲暂停" label appears, never the clock itself. */
+const IDLE_PROBE_MS = 10_000;
+
 const trayTime = computed(() => {
   const left = remainingMs();
   if (left < 60_000) return formatClock(left);
@@ -51,6 +58,7 @@ const trayLine = computed(() => {
 
 const statusLine = computed(() => {
   if (phase() === "idle") return "待燃";
+  if (phase() === "focus" && idleAwayResets()) return "已离开 · 回来重起一轮";
   if (phase() === "focus" && idlePaused()) return `空闲暂停 · ${trayTime()}`;
   if (phase() === "rest" && restInputLocked()) return "锁定休息中";
   if (phase() === "rest" && restForced()) return "强制休息中";
@@ -255,6 +263,7 @@ export function Shell() {
     const p = phase();
     const isPaused = paused();
     const isIdlePaused = idlePaused();
+    const idleSince = idleSinceAt();
     const fEnd = focusEnd();
     const rEnd = restEnd();
     const finishing = restFinishing();
@@ -263,6 +272,7 @@ export function Shell() {
     void p;
     void isPaused;
     void isIdlePaused;
+    void idleSince;
     void fEnd;
     void rEnd;
     void finishing;
@@ -328,6 +338,13 @@ function nextTickDelay(mainVisible: boolean): number | null {
     return Math.min(left, ((left - 1) % 1000) + 1 + 15);
   }
 
+  const probe = p === "focus" ? IDLE_PROBE_MS : null;
+  const countdown = countdownDelay(mainVisible);
+  if (countdown == null) return probe;
+  return probe == null ? countdown : Math.min(countdown, probe);
+}
+
+function countdownDelay(mainVisible: boolean): number | null {
   const end = focusEnd();
   if (end == null) return null;
   const left = end - Date.now();

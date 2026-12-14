@@ -8,9 +8,14 @@ import {
   finishRest,
   focusEnd,
   forceNext,
+  idleAwayResets,
   idlePaused,
+  IDLE_PAUSE_OPTIONS,
+  IDLE_RESET_OPTIONS,
   pauseFocus,
   phase,
+  phaseLabel,
+  phaseLine,
   postponeRest,
   postpones,
   remainingMs,
@@ -24,6 +29,8 @@ import {
   restSceneDrawn,
   resumeFocus,
   setAllowSkip,
+  setIdlePauseMinutes,
+  setIdleResetMinutes,
   setWorkMinutes,
   settings,
   skipEnabled,
@@ -231,44 +238,79 @@ test("changing the focus length mid-session rescales the remainder", () => {
 
 const minute = 60_000;
 
-test("five idle minutes freeze the timer and a short absence resumes the remainder", () => {
+test("the default idle thresholds pause at one minute and reset at three", () => {
+  reset();
+  expect(DEFAULT_SETTINGS.idlePauseMinutes).toBe(1);
+  expect(DEFAULT_SETTINGS.idleResetMinutes).toBe(3);
+});
+
+test("one idle minute freezes the timer and a short absence resumes the remainder", () => {
   reset();
   startFocus();
   const since = focusEnd()! - 23 * minute;
-  tick(since + 5 * minute - 1, { idleSince: since, lastAway: null });
+  tick(since + minute - 1, { idleSince: since, lastAway: null });
   expect(idlePaused()).toBe(false);
-  tick(since + 5 * minute + 200, { idleSince: since, lastAway: null });
+  tick(since + minute + 200, { idleSince: since, lastAway: null });
   expect(idlePaused()).toBe(true);
-  expect(remainingMs()).toBe(18 * minute);
-  tick(since + 12 * minute, { idleSince: since, lastAway: null });
-  expect(remainingMs()).toBe(18 * minute);
+  // The freeze lands on the configured minute after the last input, not on
+  // the tick that noticed it.
+  expect(remainingMs()).toBe(22 * minute);
+  tick(since + 2.5 * minute, { idleSince: since, lastAway: null });
+  expect(remainingMs()).toBe(22 * minute);
   expect(phase()).toBe("focus");
-  const until = since + 12 * minute;
+  const until = since + 2.5 * minute;
   const activity = { idleSince: null, lastAway: { since, until } };
   tick(until, activity);
   expect(idlePaused()).toBe(false);
-  expect(remainingMs()).toBe(18 * minute);
+  expect(remainingMs()).toBe(22 * minute);
   tick(until + minute, activity);
-  expect(remainingMs()).toBe(17 * minute);
+  expect(remainingMs()).toBe(21 * minute);
 });
 
-test("an absence as long as the configured focus restarts a full round on input", () => {
+test("an absence at the reset threshold restarts a full round on input", () => {
   reset();
   settings.update((value) => ({ ...value, workMinutes: 45 }));
   startFocus();
   const since = focusEnd()! - 40 * minute;
-  const until = since + 45 * minute;
+  const until = since + 3 * minute;
   const focusBefore = stats().focusMinutes;
-  tick(since + 5 * minute, { idleSince: since, lastAway: null });
+  tick(since + minute, { idleSince: since, lastAway: null });
   tick(until, { idleSince: since, lastAway: null });
-  expect(remainingMs()).toBe(35 * minute);
-  expect(phase()).toBe("focus");
+  expect(idlePaused()).toBe(true);
+  expect(idleAwayResets()).toBe(true);
   tick(until, { idleSince: null, lastAway: { since, until } });
+  expect(idlePaused()).toBe(false);
   expect(remainingMs()).toBe(45 * minute);
+  expect(phase()).toBe("focus");
   expect(stats().focusMinutes).toBe(focusBefore);
 });
 
-test("the recorded idle interval handles wake even if no tick saw the pause", () => {
+test("a mid-absence pause is reported as a pending reset", () => {
+  reset();
+  startFocus();
+  const since = focusEnd()! - 22 * minute;
+  tick(since + minute + 200, { idleSince: since, lastAway: null });
+  expect(idlePaused()).toBe(true);
+  expect(idleAwayResets()).toBe(false);
+  tick(since + 3 * minute, { idleSince: since, lastAway: null });
+  expect(idleAwayResets()).toBe(true);
+  expect(phaseLabel()).toBe("已离开");
+  expect(phaseLine()).toBe("离开已久，回来重起一轮。");
+});
+
+test("a short absence under the pause threshold keeps the remainder", () => {
+  reset();
+  startFocus();
+  const since = focusEnd()! - 22 * minute;
+  const until = since + 30_000;
+  tick(until, { idleSince: null, lastAway: { since, until } });
+  expect(phase()).toBe("focus");
+  expect(idlePaused()).toBe(false);
+  // Under a minute away the incense keeps burning: the clock did not stop.
+  expect(remainingMs()).toBe(22 * minute - 30_000);
+});
+
+test("a completed absence across a long sleep resets even without a tick", () => {
   reset();
   startFocus();
   const since = focusEnd()! - 22 * minute;
@@ -278,16 +320,47 @@ test("the recorded idle interval handles wake even if no tick saw the pause", ()
   expect(remainingMs()).toBe(25 * minute - 100);
 });
 
+test("the idle thresholds are configurable and ignore values off the list", () => {
+  reset();
+  setIdlePauseMinutes(2);
+  setIdleResetMinutes(10);
+  expect(settings().idlePauseMinutes).toBe(2);
+  expect(settings().idleResetMinutes).toBe(10);
+  // Only the offered steps mean anything; anything else leaves the setting be.
+  setIdlePauseMinutes(7);
+  setIdleResetMinutes(4);
+  expect(settings().idlePauseMinutes).toBe(2);
+  expect(settings().idleResetMinutes).toBe(10);
+  setIdlePauseMinutes(1);
+  setIdleResetMinutes(3);
+  expect(settings().idlePauseMinutes).toBe(1);
+  expect(settings().idleResetMinutes).toBe(3);
+  expect(IDLE_PAUSE_OPTIONS).toEqual([1, 2]);
+  expect(IDLE_RESET_OPTIONS).toEqual([3, 5, 10]);
+});
+
+test("a configured pause threshold drives the freeze", () => {
+  reset();
+  setIdlePauseMinutes(2);
+  startFocus();
+  const since = focusEnd()! - 23 * minute;
+  tick(since + 2 * minute - 1, { idleSince: since, lastAway: null });
+  expect(idlePaused()).toBe(false);
+  tick(since + 2 * minute + 200, { idleSince: since, lastAway: null });
+  expect(idlePaused()).toBe(true);
+  expect(remainingMs()).toBe(21 * minute);
+});
+
 test("input at the pause boundary releases a freeze even without a recorded absence", () => {
   reset();
   startFocus();
   const since = focusEnd()! - 25 * minute;
-  const at = since + 5 * minute;
+  const at = since + minute;
   tick(at, { idleSince: since, lastAway: null });
   expect(idlePaused()).toBe(true);
   tick(at + 100, { idleSince: null, lastAway: null });
   expect(idlePaused()).toBe(false);
-  expect(remainingMs()).toBe(20 * minute);
+  expect(remainingMs()).toBe(24 * minute);
 });
 
 test("idle tracking leaves manual pause and the active rest countdown alone", () => {

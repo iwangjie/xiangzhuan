@@ -32,13 +32,17 @@ static struct stat lastStat;
 
 // Publish timestamps separately from nsh's storage.json. Record the most
 // recent completed idle interval so the host can still see it after wake.
+//
+// The threshold is deliberately short: the host owns the pause and reset
+// thresholds (they are user settings), and computes them from the idle start
+// this file reports. Publishing late would make it notice the pause late.
 static void publishInputActivity(void) {
   static double lastInputAt, lastSampleAt, lastInputOnClock;
   static NSArray *lastAway;
   static double publishedSince;
   static BOOL pendingWrite;
   static BOOL hadSample;
-  const double idleThreshold = 5 * 60 * 1000;
+  const double idleThreshold = 20 * 1000;
   double at = NSDate.date.timeIntervalSince1970 * 1000.0;
   double uptime = NSProcessInfo.processInfo.systemUptime * 1000.0;
   double idle = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState,
@@ -61,8 +65,9 @@ static void publishInputActivity(void) {
     lastAway = nil;
     pendingWrite = YES;
   }
-  // Send the last input time shortly before the pause boundary so the
-  // host can pause at the exact time. Active input does not write to disk.
+  // Send the last input time shortly before the threshold so the host can
+  // still pause on time if its own threshold sits right at it. Active input
+  // does not write to disk.
   double idleSince = at - lastInputAt >= idleThreshold - 1000 ? lastInputAt : 0;
   pendingWrite = pendingWrite || !hadSample || idleSince != publishedSince;
   lastSampleAt = at;

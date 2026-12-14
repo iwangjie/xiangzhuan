@@ -22,6 +22,8 @@ import {
   canSkipNow,
   forceNext,
   formatClock,
+  IDLE_PAUSE_OPTIONS,
+  IDLE_RESET_OPTIONS,
   idlePaused,
   loginError,
   pauseFocus,
@@ -37,6 +39,8 @@ import {
   restInputLocked,
   resumeFocus,
   setAllowSkip,
+  setIdlePauseMinutes,
+  setIdleResetMinutes,
   settings,
   setWorkMinutes,
   showApp,
@@ -379,6 +383,34 @@ export function MainWindow() {
                       options={POSTPONE_OPTIONS.map((m) => ({ value: m, label: `${m} 分` }))}
                       onChange={(postponeMinutes) => updateSettings({ postponeMinutes })}
                     />
+                  </View>
+                </View>
+                <View class="h-px bg-border/70" />
+                <View class="px-4 py-3">
+                  <Text class="text-[12px] font-medium text-foreground">离开</Text>
+                  <View class="mt-2 gap-2">
+                    <View class="flex-row items-center gap-2">
+                      <Text class="w-[52px] text-[10px] text-muted-foreground">暂停</Text>
+                      <View style={{ flex: 1 }}>
+                        <Segmented
+                          label="空闲暂停"
+                          value={settings().idlePauseMinutes}
+                          options={IDLE_PAUSE_OPTIONS.map((m) => ({ value: m, label: `${m} 分` }))}
+                          onChange={(idlePauseMinutes) => setIdlePauseMinutes(idlePauseMinutes)}
+                        />
+                      </View>
+                    </View>
+                    <View class="flex-row items-center gap-2">
+                      <Text class="w-[52px] text-[10px] text-muted-foreground">重置</Text>
+                      <View style={{ flex: 1 }}>
+                        <Segmented
+                          label="空闲重置"
+                          value={settings().idleResetMinutes}
+                          options={IDLE_RESET_OPTIONS.map((m) => ({ value: m, label: `${m} 分` }))}
+                          onChange={(idleResetMinutes) => setIdleResetMinutes(idleResetMinutes)}
+                        />
+                      </View>
+                    </View>
                   </View>
                 </View>
               </Card>

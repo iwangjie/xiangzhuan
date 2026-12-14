@@ -22,6 +22,10 @@ export interface Settings {
   lockRest: boolean;
   /** Which page the rest screen shows. */
   restScene: RestScene;
+  /** Idle minutes that freeze the focus countdown. */
+  idlePauseMinutes: number;
+  /** Idle minutes that restart the round, as though a rest had been taken. */
+  idleResetMinutes: number;
 }
 
 export interface Stats {
@@ -40,7 +44,14 @@ export const DEFAULT_SETTINGS: Settings = {
   hideDockIcon: true,
   lockRest: true,
   restScene: "random",
+  idlePauseMinutes: 1,
+  idleResetMinutes: 3,
 };
+
+/** Stored values are snapped to these lists. The two lists are disjoint and the
+ * reset list starts above the pause list, so a pause can never outlast a reset. */
+export const IDLE_PAUSE_OPTIONS: readonly number[] = [1, 2];
+export const IDLE_RESET_OPTIONS: readonly number[] = [3, 5, 10];
 
 const SETTINGS_KEY = "xiangzhuan.settings.v1";
 const STATS_KEY = "xiangzhuan.stats.v1";
@@ -68,6 +79,8 @@ export const paused = signal(false);
 let pausedAt: number | null = null;
 const idlePausedAt = signal<number | null>(null);
 export const idlePaused = computed(() => idlePausedAt() !== null);
+/** Last observed input time; null while there is no pending absence. */
+export const idleSinceAt = signal<number | null>(null);
 let focusStartedAt = 0;
 let lastHandledReturnAt = 0;
 export const restForced = signal(false);
@@ -102,7 +115,6 @@ export const restFinishing = signal(false);
 let finishTimer: number | null = null;
 
 const OUTRO_MS = 12000;
-const FOCUS_IDLE_MS = 5 * 60_000;
 const POSTPONES_BEFORE_FORCED_REST = 3;
 
 export interface InputActivity {
@@ -127,6 +139,17 @@ export function today(): string {
 export const workMs = computed(() => Math.max(1, settings().workMinutes) * 60_000);
 export const restMs = computed(() => Math.max(1, settings().restSeconds) * 1000);
 export const postponeMs = computed(() => Math.max(1, settings().postponeMinutes) * 60_000);
+/** Idle time that freezes the countdown; idle time past this resets the round.
+ * Load and the setters only ever hold values from the option lists. */
+export const idlePauseMs = computed(() => settings().idlePauseMinutes * 60_000);
+export const idleResetMs = computed(() => settings().idleResetMinutes * 60_000);
+
+/** The running absence is already long enough that the return will restart the
+ * round instead of resuming it. */
+export const idleAwayResets = computed(() => {
+  const since = idleSinceAt();
+  return idlePaused() && since != null && now() - since >= idleResetMs();
+});
 
 /** How much is left in the current phase, in milliseconds. */
 export const remainingMs = computed(() => {
@@ -164,7 +187,9 @@ export const skipEnabled = computed(() => settings().allowSkip && !settings().lo
 export const phaseLabel = computed(() => {
   switch (phase()) {
     case "focus":
-      return paused() ? "暂停" : idlePaused() ? "空闲暂停" : "专注";
+      if (paused()) return "暂停";
+      if (idleAwayResets()) return "已离开";
+      return idlePaused() ? "空闲暂停" : "专注";
     case "rest":
       return "休息";
     case "postpone":
@@ -178,7 +203,8 @@ export const phaseLine = computed(() => {
   switch (phase()) {
     case "focus":
       if (paused()) return "已暂停，点继续。";
-      return idlePaused() ? "空闲已暂停，操作键鼠后继续。" : "";
+      if (idleAwayResets()) return "离开已久，回来重起一轮。";
+      return idlePaused() ? "动一下键鼠就继续。" : "";
     case "rest":
       return restForced() || restInputLocked() ? "这炷香，要燃尽。" : "把眼睛从屏幕上移开。";
     case "postpone":
@@ -233,6 +259,13 @@ export function loadSettings(): void {
       const merged = { ...DEFAULT_SETTINGS, ...Object.fromEntries(saved) } as Settings;
       // A hand-edited or stale value must not pick a page that does not exist.
       if (!isRestScene(merged.restScene)) merged.restScene = DEFAULT_SETTINGS.restScene;
+      // Same for the idle thresholds: only the listed steps are meaningful.
+      if (!IDLE_PAUSE_OPTIONS.includes(merged.idlePauseMinutes)) {
+        merged.idlePauseMinutes = DEFAULT_SETTINGS.idlePauseMinutes;
+      }
+      if (!IDLE_RESET_OPTIONS.includes(merged.idleResetMinutes)) {
+        merged.idleResetMinutes = DEFAULT_SETTINGS.idleResetMinutes;
+      }
       settings.set(merged);
     })
     .catch(() => {})
@@ -273,6 +306,14 @@ export function setAllowSkip(allowSkip: boolean): void {
   updateSettings(allowSkip ? { allowSkip, lockRest: false } : { allowSkip });
 }
 
+export function setIdlePauseMinutes(minutes: number): void {
+  if (IDLE_PAUSE_OPTIONS.includes(minutes)) updateSettings({ idlePauseMinutes: minutes });
+}
+
+export function setIdleResetMinutes(minutes: number): void {
+  if (IDLE_RESET_OPTIONS.includes(minutes)) updateSettings({ idleResetMinutes: minutes });
+}
+
 export function startFocus(): void {
   if (phase() === "rest") return;
   rollRandomScene();
@@ -287,6 +328,7 @@ function startFocusCountdown(at: number, left = workMs()): void {
   paused.set(false);
   pausedAt = null;
   idlePausedAt.set(null);
+  idleSinceAt.set(null);
   phase.set("focus");
 }
 
@@ -337,6 +379,7 @@ export function startRest(completedWork = false): void {
   paused.set(false);
   pausedAt = null;
   idlePausedAt.set(null);
+  idleSinceAt.set(null);
   restForced.set(forceNext());
   clearFinishTimer();
   restGeneration++;
@@ -463,6 +506,7 @@ export function stopCycle(): void {
   paused.set(false);
   pausedAt = null;
   idlePausedAt.set(null);
+  idleSinceAt.set(null);
   if (phase() === "rest") {
     restEnd.set(null);
     restForced.set(false);
@@ -476,27 +520,35 @@ function applyFocusActivity(at: number, activity: InputActivity): void {
   const away = activity.lastAway;
   const end = focusEnd();
   if (end == null) return;
+  const pauseMs = idlePauseMs();
+  const resetMs = idleResetMs();
 
   if (away && away.until > lastHandledReturnAt && away.until <= at) {
     lastHandledReturnAt = away.until;
-    if (away.until - away.since >= FOCUS_IDLE_MS) {
-      const frozen = idlePausedAt() ?? Math.max(focusStartedAt, away.since + FOCUS_IDLE_MS);
-      const left = away.until - away.since >= workMs() ? workMs() : Math.max(0, end - frozen);
-      focusEnd.set(away.until + left);
+    const awayMs = away.until - away.since;
+    if (awayMs >= resetMs) {
+      // Away long enough to count as a rest taken: the round starts over.
+      focusEnd.set(away.until + workMs());
+      focusStartedAt = away.until;
+      idlePausedAt.set(null);
+    } else if (awayMs >= pauseMs) {
+      const frozen = idlePausedAt() ?? Math.max(focusStartedAt, away.since + pauseMs);
+      focusEnd.set(away.until + Math.max(0, end - frozen));
       focusStartedAt = away.until;
       idlePausedAt.set(null);
     }
   }
 
   const since = activity.idleSince;
+  idleSinceAt.set(since);
   const frozen = idlePausedAt();
-  if (frozen != null && (since == null || at - since < FOCUS_IDLE_MS)) {
+  if (frozen != null && (since == null || at - since < pauseMs)) {
     // An input may land between the native sample and the timer tick
     // right at the threshold, before there is a completed idle interval.
     focusEnd.set(at + Math.max(0, focusEnd()! - frozen));
     idlePausedAt.set(null);
-  } else if (frozen == null && since != null && at - since >= FOCUS_IDLE_MS) {
-    idlePausedAt.set(Math.max(focusStartedAt, since + FOCUS_IDLE_MS));
+  } else if (frozen == null && since != null && at - since >= pauseMs) {
+    idlePausedAt.set(Math.max(focusStartedAt, since + pauseMs));
   }
 }
 
