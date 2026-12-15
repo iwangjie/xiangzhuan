@@ -14,11 +14,11 @@
   body.interactive { cursor: default; }
   #readout { position: relative; }
   #clock {
-    font-size: clamp(32px, 6vw, 12vh); font-weight: 500; font-variant-numeric: tabular-nums;
+    font-size: clamp(56px, 10.5vw, 21vh); font-weight: 500; font-variant-numeric: tabular-nums;
     line-height: 1; color: #606060;
   }
-  #clock, #actions { opacity: 0; transition: opacity 600ms ease-out; }
-  #clock.visible, #actions:not([inert]) { opacity: 1; transition-duration: 150ms; }
+  #clock, #actions { opacity: 0; transition: opacity 1500ms ease-in-out; }
+  #clock.visible, #actions:not([inert]) { opacity: 1; transition: opacity 150ms ease-out; }
   #actions {
     position: absolute; top: calc(100% + min(40px, 8vh)); left: 50%; transform: translateX(-50%);
     width: max-content; display: flex; align-items: center; gap: 0.75em;
@@ -90,7 +90,7 @@
   function reveal() {
     clearTimeout(hideTimer);
     clock.classList.add('visible');
-    hideTimer = setTimeout(hide, 3000);
+    hideTimer = setTimeout(hide, 5000);
   }
 
   function applyState(next) {

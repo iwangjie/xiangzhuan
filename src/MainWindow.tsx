@@ -79,7 +79,7 @@ const SCENE_OPTIONS: readonly { value: RestScene; label: string }[] = [
 const SCENE_COPY: Record<RestScene, { summary: string; detail: string }> = {
   shrine: { summary: "一炷香与茶席", detail: "香燃尽后斟一杯茶。" },
   caustic: { summary: "日光穿过水晶体", detail: "水晶体把日光漾在白墙上，可以拖动。" },
-  blank: { summary: "墨黑背景，倒计时居中", detail: "倒计时 3 秒后淡出，移动鼠标可再次查看。" },
+  blank: { summary: "墨黑背景，倒计时居中", detail: "倒计时 5 秒后开始淡出，移动鼠标可再次查看。" },
   random: { summary: "香席或光影，随兴而定", detail: "每一轮休息前抛一枚铜钱：香燃尽，或日光穿墙。" },
 };
 
